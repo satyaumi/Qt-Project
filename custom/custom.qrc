@@ -1,4 +1,24 @@
 <RCC>
+
+    <!-- ─────────────────────────────────────────────────────────────
+         A.  Overrides and files for the authentication feature
+         ───────────────────────────────────────────────────────────── -->
+    <qresource prefix="/qml">
+        <!-- Replace the original MainWindow.qml with our custom one -->
+        <file alias="MainWindow.qml">res/CustomMainWindow.qml</file>
+    </qresource>
+
+    <qresource prefix="/qml/AuthenticationScreens">
+        <file>res/AuthenticationScreens/LoginScreen.qml</file>
+        <file>res/AuthenticationScreens/SignupScreen.qml</file>
+        <file>res/AuthenticationScreens/ForgotPasswordScreen.qml</file>
+        <file>res/AuthenticationScreens/AuthenticationContainer.qml</file>
+        <file>res/AuthenticationScreens/AuthenticationManager.js</file>
+    </qresource>
+
+    <!-- ─────────────────────────────────────────────────────────────
+         B.  Your additional custom resources (images, widgets, etc.)
+         ───────────────────────────────────────────────────────────── -->
     <qresource prefix="/custom/img">
         <file alias="altitude.svg">res/Images/altitude.svg</file>
         <file alias="attitude_crosshair.svg">res/Images/attitude_crosshair.svg</file>
@@ -15,9 +35,11 @@
         <file alias="dronecode-black.svg">res/Images/dronecode-black.svg</file>
         <file alias="dronecode-white.svg">res/Images/dronecode-white.svg</file>
     </qresource>
+
     <qresource prefix="/Custom/qmlimages">
         <file alias="PaperPlane.svg">res/Images/CustomVehicleIcon.svg</file>
     </qresource>
+
     <qresource prefix="/Custom/Widgets">
         <file alias="Custom/Widgets/CustomArtificialHorizon.qml">res/Custom/Widgets/CustomArtificialHorizon.qml</file>
         <file alias="Custom/Widgets/CustomAttitudeWidget.qml">res/Custom/Widgets/CustomAttitudeWidget.qml</file>
@@ -28,13 +50,16 @@
         <file alias="Custom/Widgets/CustomToolBarButton.qml">res/Custom/Widgets/CustomToolBarButton.qml</file>
         <file alias="Custom/Widgets/CustomVehicleButton.qml">res/Custom/Widgets/CustomVehicleButton.qml</file>
     </qresource>
+
     <qresource prefix="/Custom/qml">
         <file alias="QGroundControl/FlightDisplay/CustomGuidedActionsController.qml">src/CustomGuidedActionsController.qml</file>
         <file alias="QGroundControl/FlightDisplay/FlyViewCustomLayer.qml">src/FlyViewCustomLayer.qml</file>
         <file alias="QGroundControl/FlightDisplay/FlyViewToolStripActionList.qml">src/FlyViewToolStripActionList.qml</file>
     </qresource>
+
     <qresource prefix="/Custom/res">
         <file alias="QGCLogoFull.svg">res/Images/QGCLogoFull.svg</file>
         <file alias="qgroundcontrol.ico">res/icons/custom_qgroundcontrol.ico</file>
     </qresource>
+
 </RCC>

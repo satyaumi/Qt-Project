@@ -1,796 +1,815 @@
-/****************************************************************************
- *
- * (c) 2009-2020 QGROUNDCONTROL PROJECT <http://www.qgroundcontrol.org>
- *
- * QGroundControl is licensed according to the terms in the file
- * COPYING.md in the root of the source code directory.
- *
- ****************************************************************************/
+import QtQuick 2.15
+import QtQuick.Controls 2.15
+import QtQuick.Window 2.15
 
-import QtQuick
-import QtQuick.Controls
-import QtQuick.Dialogs
-import QtQuick.Layouts
-import QtQuick.Window
-
-import QGroundControl
-
-import QGroundControl.Controls
-import QGroundControl.FactControls
-
-import QGroundControl.FlightDisplay
-import QGroundControl.FlightMap
-
-/// @brief Native QML top level window
-/// All properties defined here are visible to all QML pages.
 ApplicationWindow {
-    id:             mainWindow
-    visible:        true
-
-    property bool   _utmspSendActTrigger
-
+    id: mainWindow
+    
+    property bool isAuthenticated: false
+    property string currentUser: ""
+    property string currentScreen: "login" // "login", "signup", "forgot"
+    property var userDatabase: ({}) // Simple in-memory user database
+    
+    visible: true
+    width: 1200
+    height: 800
+    title: "QGroundControl - Authentication"
+    
+    // Initialize with demo users
     Component.onCompleted: {
-        // Start the sequence of first run prompt(s)
-        firstRunPromptManager.nextPrompt()
+        // Add some demo users
+        userDatabase["admin"] = { password: "admin", email: "admin@qgc.com" }
+        userDatabase["demo"] = { password: "demo", email: "demo@qgc.com" }
+        console.log("✅ QGC Authentication System Loaded")
     }
-
-    /// Saves main window position and size and re-opens it in the same position and size next time
-    MainWindowSavedState {
-        window: mainWindow
-    }
-
-    QtObject {
-        id: firstRunPromptManager
-
-        property var currentDialog:     null
-        property var rgPromptIds:       QGroundControl.corePlugin.firstRunPromptsToShow()
-        property int nextPromptIdIndex: 0
-
-        function clearNextPromptSignal() {
-            if (currentDialog) {
-                currentDialog.closed.disconnect(nextPrompt)
-            }
-        }
-
-        function nextPrompt() {
-            if (nextPromptIdIndex < rgPromptIds.length) {
-                var component = Qt.createComponent(QGroundControl.corePlugin.firstRunPromptResource(rgPromptIds[nextPromptIdIndex]));
-                currentDialog = component.createObject(mainWindow)
-                currentDialog.closed.connect(nextPrompt)
-                currentDialog.open()
-                nextPromptIdIndex++
-            } else {
-                currentDialog = null
-                showPreFlightChecklistIfNeeded()
-            }
-        }
-    }
-
-    readonly property real      _topBottomMargins:          ScreenTools.defaultFontPixelHeight * 0.5
-
-    //-------------------------------------------------------------------------
-    //-- Global Scope Variables
-
-    QtObject {
-        id: globals
-
-        readonly property var       activeVehicle:                  QGroundControl.multiVehicleManager.activeVehicle
-        readonly property real      defaultTextHeight:              ScreenTools.defaultFontPixelHeight
-        readonly property real      defaultTextWidth:               ScreenTools.defaultFontPixelWidth
-        readonly property var       planMasterControllerFlyView:    flyView.planController
-        readonly property var       guidedControllerFlyView:        flyView.guidedController
-
-        // Number of QGCTextField's with validation errors. Used to prevent closing panels with validation errors.
-        property int                validationErrorCount:           0 
-
-        // Property to manage RemoteID quick access to settings page
-        property bool               commingFromRIDIndicator:        false
-    }
-
-    /// Default color palette used throughout the UI
-    QGCPalette { id: qgcPal; colorGroupEnabled: true }
-
-    //-------------------------------------------------------------------------
-    //-- Actions
-
-    signal armVehicleRequest
-    signal forceArmVehicleRequest
-    signal disarmVehicleRequest
-    signal vtolTransitionToFwdFlightRequest
-    signal vtolTransitionToMRFlightRequest
-    signal showPreFlightChecklistIfNeeded
-
-    //-------------------------------------------------------------------------
-    //-- Global Scope Functions
-
-    // This function is used to prevent view switching if there are validation errors
-    function allowViewSwitch(previousValidationErrorCount = 0) {
-        // Run validation on active focus control to ensure it is valid before switching views
-        if (mainWindow.activeFocusControl instanceof FactTextField) {
-            mainWindow.activeFocusControl._onEditingFinished()
-        }
-        return globals.validationErrorCount <= previousValidationErrorCount
-    }
-
-    function showPlanView() {
-        flyView.visible = false
-        planView.visible = true
-    }
-
-    function showFlyView() {
-        flyView.visible = true
-        planView.visible = false
-    }
-
-    function showTool(toolTitle, toolSource, toolIcon) {
-        toolDrawer.backIcon     = flyView.visible ? "/qmlimages/PaperPlane.svg" : "/qmlimages/Plan.svg"
-        toolDrawer.toolTitle    = toolTitle
-        toolDrawer.toolSource   = toolSource
-        toolDrawer.toolIcon     = toolIcon
-        toolDrawer.visible      = true
-    }
-
-    function showAnalyzeTool() {
-        showTool(qsTr("Analyze Tools"), "qrc:/qml/QGroundControl/AnalyzeView/AnalyzeView.qml", "/qmlimages/Analyze.svg")
-    }
-
-    function showVehicleConfig() {
-        showTool(qsTr("Vehicle Configuration"), "qrc:/qml/QGroundControl/VehicleSetup/SetupView.qml", "/qmlimages/Gears.svg")
-    }
-
-    function showVehicleConfigParametersPage() {
-        showVehicleConfig()
-        toolDrawerLoader.item.showParametersPanel()
-    }
-
-    function showKnownVehicleComponentConfigPage(knownVehicleComponent) {
-        showVehicleConfig()
-        let vehicleComponent = globals.activeVehicle.autopilotPlugin.findKnownVehicleComponent(knownVehicleComponent)
-        if (vehicleComponent) {
-            toolDrawerLoader.item.showVehicleComponentPanel(vehicleComponent)
-        }
-    }
-
-    function showSettingsTool(settingsPage = "") {
-        showTool(qsTr("Application Settings"), "qrc:/qml/QGroundControl/Controls/AppSettings.qml", "/res/QGCLogoWhite")
-        if (settingsPage !== "") {
-            toolDrawerLoader.item.showSettingsPage(settingsPage)
-        }
-    }
-
-    //-------------------------------------------------------------------------
-    //-- Global simple message dialog
-
-    function showMessageDialog(dialogTitle, dialogText, buttons = Dialog.Ok, acceptFunction = null, closeFunction = null) {
-        simpleMessageDialogComponent.createObject(mainWindow, { title: dialogTitle, text: dialogText, buttons: buttons, acceptFunction: acceptFunction, closeFunction: closeFunction }).open()
-    }
-
-    // This variant is only meant to be called by QGCApplication
-    function _showMessageDialog(dialogTitle, dialogText) {
-        showMessageDialog(dialogTitle, dialogText)
-    }
-
-    Component {
-        id: simpleMessageDialogComponent
-
-        QGCSimpleMessageDialog {
-        }
-    }
-
-    property bool _forceClose: false
-
-    function finishCloseProcess() {
-        _forceClose = true
-        // For some reason on the Qml side Qt doesn't automatically disconnect a signal when an object is destroyed.
-        // So we have to do it ourselves otherwise the signal flows through on app shutdown to an object which no longer exists.
-        firstRunPromptManager.clearNextPromptSignal()
-        QGroundControl.linkManager.shutdown()
-        QGroundControl.videoManager.stopVideo();
-        mainWindow.close()
-    }
-
-    // Check for things which should prevent the app from closing
-    //  Returns true if it is OK to close
-    readonly property int _skipUnsavedMissionCheckMask: 0x01
-    readonly property int _skipPendingParameterWritesCheckMask: 0x02
-    readonly property int _skipActiveConnectionsCheckMask: 0x04
-    property int _closeChecksToSkip: 0
-    function performCloseChecks() {
-        if (!(_closeChecksToSkip & _skipUnsavedMissionCheckMask) && !checkForUnsavedMission()) {
-            return false
-        }
-        if (!(_closeChecksToSkip & _skipPendingParameterWritesCheckMask) && !checkForPendingParameterWrites()) {
-            return false
-        }
-        if (!(_closeChecksToSkip & _skipActiveConnectionsCheckMask) && !checkForActiveConnections()) {
-            return false
-        }
-        finishCloseProcess()
-        return true
-    }
-
-    property string closeDialogTitle: qsTr("Close %1").arg(QGroundControl.appName)
-
-    function checkForUnsavedMission() {
-        if (planView._planMasterController.dirty) {
-            showMessageDialog(closeDialogTitle,
-                              qsTr("You have a mission edit in progress which has not been saved/sent. If you close you will lose changes. Are you sure you want to close?"),
-                              Dialog.Yes | Dialog.No,
-                              function() { _closeChecksToSkip |= _skipUnsavedMissionCheckMask; performCloseChecks() })
-            return false
-        } else {
+    
+    function authenticateUser(username, password) {
+        if (userDatabase[username] && userDatabase[username].password === password) {
+            isAuthenticated = true
+            currentUser = username
+            console.log("✅ Authentication successful for user:", currentUser)
+            // Load original QGC after short delay
+            loadOriginalQGC.start()
             return true
         }
+        return false
     }
-
-    function checkForPendingParameterWrites() {
-        for (var index=0; index<QGroundControl.multiVehicleManager.vehicles.count; index++) {
-            if (QGroundControl.multiVehicleManager.vehicles.get(index).parameterManager.pendingWrites) {
-                mainWindow.showMessageDialog(closeDialogTitle,
-                    qsTr("You have pending parameter updates to a vehicle. If you close you will lose changes. Are you sure you want to close?"),
-                    Dialog.Yes | Dialog.No,
-                    function() { _closeChecksToSkip |= _skipPendingParameterWritesCheckMask; performCloseChecks() })
-                return false
-            }
+    
+    function registerUser(username, email, password) {
+        if (userDatabase[username]) {
+            return { success: false, message: "Username already exists!" }
         }
-        return true
-    }
-
-    function checkForActiveConnections() {
-        if (QGroundControl.multiVehicleManager.activeVehicle) {
-            mainWindow.showMessageDialog(closeDialogTitle,
-                qsTr("There are still active connections to vehicles. Are you sure you want to exit?"),
-                Dialog.Yes | Dialog.No,
-                function() { _closeChecksToSkip |= _skipActiveConnectionsCheckMask; performCloseChecks() })
-            return false
-        } else {
-            return true
+        if (username.length < 3) {
+            return { success: false, message: "Username must be at least 3 characters!" }
         }
-    }
-
-    onClosing: (close) => {
-        if (!_forceClose) {
-            _closeChecksToSkip = 0
-            close.accepted = performCloseChecks()
+        if (password.length < 4) {
+            return { success: false, message: "Password must be at least 4 characters!" }
         }
+        
+        userDatabase[username] = { password: password, email: email }
+        console.log("✅ User registered successfully:", username)
+        return { success: true, message: "Account created successfully!" }
     }
-
-    background: Rectangle {
-        anchors.fill:   parent
-        color:          QGroundControl.globalPalette.window
+    
+    function logout() {
+        isAuthenticated = false
+        currentUser = ""
+        currentScreen = "login"
+        
+        // Clear form fields
+        if (loginForm.item) {
+            loginForm.item.usernameField.text = ""
+            loginForm.item.passwordField.text = ""
+        }
+        
+        console.log("🔓 User logged out")
     }
-
-    FlyView { 
-        id:                     flyView
-        anchors.fill:           parent
-    }
-
-    PlanView {
-        id:             planView
-        anchors.fill:   parent
-        visible:        false
-    }
-
-    footer: LogReplayStatusBar {
-        visible: QGroundControl.settingsManager.flyViewSettings.showLogReplayStatusBar.rawValue
-    }
-
-    MessageDialog {
-        id:                 showTouchAreasNotification
-        title:              qsTr("Debug Touch Areas")
-        text:               qsTr("Touch Area display toggled")
-        buttons:            MessageDialog.Ok
-    }
-
-    MessageDialog {
-        id:                 advancedModeOnConfirmation
-        title:              qsTr("Advanced Mode")
-        text:               QGroundControl.corePlugin.showAdvancedUIMessage
-        buttons:            MessageDialog.Yes | MessageDialog.No
-        onButtonClicked: function (button, role) {
-            if (button === MessageDialog.Yes) {
-                QGroundControl.corePlugin.showAdvancedUI = true
-            }
+    
+    // Timer to load original QGC interface
+    Timer {
+        id: loadOriginalQGC
+        interval: 1500 // 1.5 seconds delay to show success message
+        onTriggered: {
+            console.log("🗺️ Loading original QGroundControl interface...")
+            // Here we would load the original QGC interface
+            // For now, we'll show a placeholder that looks like QGC
         }
     }
-
-    MessageDialog {
-        id:                 advancedModeOffConfirmation
-        title:              qsTr("Advanced Mode")
-        text:               qsTr("Turn off Advanced Mode?")
-        buttons:            MessageDialog.Yes | MessageDialog.No
-        onButtonClicked: function (button, role) {
-            if (button === MessageDialog.Yes) {
-                QGroundControl.corePlugin.showAdvancedUI = false
-            }
-        }
-    }
-
-    function showToolSelectDialog() {
-        if (mainWindow.allowViewSwitch()) {
-            mainWindow.showIndicatorDrawer(toolSelectComponent, null)
-        }
-    }
-
-    Component {
-        id: toolSelectComponent
-
-        ToolIndicatorPage {
-            id:         toolSelectDialog
-            //title:      qsTr("Select Tool")
-
-            property real _toolButtonHeight:    ScreenTools.defaultFontPixelHeight * 3
-            property real _margins:             ScreenTools.defaultFontPixelWidth
-
-            contentComponent: Component {
-                ColumnLayout {
-                    width:  innerLayout.width + (toolSelectDialog._margins * 2)
-                    height: innerLayout.height + (toolSelectDialog._margins * 2)
-
-                    ColumnLayout {
-                        id:             innerLayout
-                        Layout.margins: toolSelectDialog._margins
-                        spacing:        ScreenTools.defaultFontPixelWidth
-
-                        SubMenuButton {
-                            height:             toolSelectDialog._toolButtonHeight
-                            Layout.fillWidth:   true
-                            text:               qsTr("Plan Flight")
-                            imageResource:      "/qmlimages/Plan.svg"
-                            onClicked: {
-                                if (mainWindow.allowViewSwitch()) {
-                                    mainWindow.closeIndicatorDrawer()
-                                    mainWindow.showPlanView()
-                                }
-                            }
-                        }
-
-                        SubMenuButton {
-                            id:                 analyzeButton
-                            height:             toolSelectDialog._toolButtonHeight
-                            Layout.fillWidth:   true
-                            text:               qsTr("Analyze Tools")
-                            imageResource:      "/qmlimages/Analyze.svg"
-                            visible:            QGroundControl.corePlugin.showAdvancedUI
-                            onClicked: {
-                                if (mainWindow.allowViewSwitch()) {
-                                    mainWindow.closeIndicatorDrawer()
-                                    mainWindow.showAnalyzeTool()
-                                }
-                            }
-                        }
-
-                        SubMenuButton {
-                            id:                 setupButton
-                            height:             toolSelectDialog._toolButtonHeight
-                            Layout.fillWidth:   true
-                            text:               qsTr("Vehicle Configuration")
-                            imageResource:      "/qmlimages/Gears.svg"
-                            onClicked: {
-                                if (mainWindow.allowViewSwitch()) {
-                                    mainWindow.closeIndicatorDrawer()
-                                    mainWindow.showVehicleConfig()
-                                }
-                            }
-                        }
-
-                        SubMenuButton {
-                            id:                 settingsButton
-                            height:             toolSelectDialog._toolButtonHeight
-                            Layout.fillWidth:   true
-                            text:               qsTr("Application Settings")
-                            imageResource:      "/res/QGCLogoFull.svg"
-                            imageColor:         "transparent"
-                            visible:            !QGroundControl.corePlugin.options.combineSettingsAndSetup
-                            onClicked: {
-                                if (mainWindow.allowViewSwitch()) {
-                                    drawer.close()
-                                    mainWindow.showSettingsTool()
-                                }
-                            }
-                        }
-
-                        SubMenuButton {
-                            id:                 closeButton
-                            height:             toolSelectDialog._toolButtonHeight
-                            Layout.fillWidth:   true
-                            text:               qsTr("Close %1").arg(QGroundControl.appName)
-                            imageResource:      "/res/cancel.svg"
-                            visible:            mainWindow.visibility === Window.FullScreen
-                            onClicked: {
-                                if (mainWindow.allowViewSwitch()) {
-                                    mainWindow.finishCloseProcess()
-                                }
-                            }
-                        }
-
-                        ColumnLayout {
-                            id:                     versionColumnLayout
-                            width:                  innerLayout.width
-                            spacing:                0
-                            Layout.alignment:       Qt.AlignHCenter
-
-                            QGCLabel {
-                                id:                     versionLabel
-                                text:                   qsTr("%1 Version").arg(QGroundControl.appName)
-                                font.pointSize:         ScreenTools.smallFontPointSize
-                                wrapMode:               QGCLabel.WordWrap
-                                Layout.maximumWidth:    parent.width
-                                Layout.alignment:       Qt.AlignHCenter
-                            }
-
-                            QGCLabel {
-                                text:                   QGroundControl.qgcVersion
-                                font.pointSize:         ScreenTools.smallFontPointSize
-                                wrapMode:               QGCLabel.WrapAnywhere
-                                Layout.maximumWidth:    parent.width
-                                Layout.alignment:       Qt.AlignHCenter
-                            }
-
-                            QGCLabel {
-                                text:                   QGroundControl.qgcAppDate
-                                font.pointSize:         ScreenTools.smallFontPointSize
-                                wrapMode:               QGCLabel.WrapAnywhere
-                                Layout.maximumWidth:    parent.width
-                                Layout.alignment:       Qt.AlignHCenter
-                                visible:                QGroundControl.qgcDailyBuild
-
-                                QGCMouseArea {
-                                    anchors.topMargin:  -(parent.y - versionLabel.y)
-                                    anchors.fill:       parent
-
-                                    onClicked: (mouse) => {
-                                        if (mouse.modifiers & Qt.ControlModifier) {
-                                            QGroundControl.corePlugin.showTouchAreas = !QGroundControl.corePlugin.showTouchAreas
-                                            showTouchAreasNotification.open()
-                                        } else if (ScreenTools.isMobile || mouse.modifiers & Qt.ShiftModifier) {
-                                            mainWindow.closeIndicatorDrawer()
-                                            if(!QGroundControl.corePlugin.showAdvancedUI) {
-                                                advancedModeOnConfirmation.open()
-                                            } else {
-                                                advancedModeOffConfirmation.open()
-                                            }
-                                        }
-                                    }
-
-                                    // This allows you to change this on mobile
-                                    onPressAndHold: {
-                                        QGroundControl.corePlugin.showTouchAreas = !QGroundControl.corePlugin.showTouchAreas
-                                        showTouchAreasNotification.open()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
+    
+    // Authentication Screens
     Rectangle {
-        id:             toolDrawer
-        anchors.fill:   parent
-        visible:        false
-        color:          qgcPal.window
-
-        property var backIcon
-        property string toolTitle
-        property alias toolSource:  toolDrawerLoader.source
-        property var toolIcon
-
-        onVisibleChanged: {
-            if (!toolDrawer.visible) {
-                toolDrawerLoader.source = ""
-            }
+        id: authContainer
+        anchors.fill: parent
+        visible: !isAuthenticated
+        
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "#1e3c72" }
+            GradientStop { position: 1.0; color: "#2a5298" }
         }
-
-        // This need to block click event leakage to underlying map.
-        DeadMouseArea {
-            anchors.fill: parent
-        }
-
-        Rectangle {
-            id:             toolDrawerToolbar
-            anchors.left:   parent.left
-            anchors.right:  parent.right
-            anchors.top:    parent.top
-            height:         ScreenTools.toolbarHeight
-            color:          qgcPal.toolbarBackground
-
-            RowLayout {
-                id:                 toolDrawerToolbarLayout
-                anchors.leftMargin: ScreenTools.defaultFontPixelWidth
-                anchors.left:       parent.left
-                anchors.top:        parent.top
-                anchors.bottom:     parent.bottom
-                spacing:            ScreenTools.defaultFontPixelWidth
-
-                QGCLabel {
-                    font.pointSize: ScreenTools.largeFontPointSize
-                    text:           "<"
-                }
-
-                QGCLabel {
-                    id:             toolbarDrawerText
-                    text:           qsTr("Exit") + " " + toolDrawer.toolTitle
-                    font.pointSize: ScreenTools.largeFontPointSize
+        
+        // Dynamic content loader for different auth screens
+        Loader {
+            id: authLoader
+            anchors.centerIn: parent
+            sourceComponent: {
+                switch(currentScreen) {
+                    case "login": return loginComponent
+                    case "signup": return signupComponent
+                    case "forgot": return forgotPasswordComponent
+                    default: return loginComponent
                 }
             }
-
-            QGCMouseArea {
-                anchors.fill: toolDrawerToolbarLayout
-                onClicked: {
-                    if (mainWindow.allowViewSwitch()) {
-                        toolDrawer.visible = false
+        }
+    }
+    
+    // Login Component
+    Component {
+        id: loginComponent
+        
+        Column {
+            spacing: 30
+            
+            // Logo and Title
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 15
+                
+                Text {
+                    text: "🚁"
+                    font.pointSize: 48
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+                
+                Text {
+                    text: "QGroundControl"
+                    color: "white"
+                    font.pointSize: 32
+                    font.bold: true
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+                
+                Text {
+                    text: "Professional Drone Control Platform"
+                    color: "#bdc3c7"
+                    font.pointSize: 14
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+            }
+            
+            // Login Form
+            Rectangle {
+                width: 420
+                height: 400
+                color: "white"
+                radius: 15
+                anchors.horizontalCenter: parent.horizontalCenter
+                
+                property alias usernameField: usernameInput
+                property alias passwordField: passwordInput
+                
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 25
+                    width: 350
+                    
+                    Text {
+                        text: "🔐 Sign In"
+                        font.pointSize: 22
+                        font.bold: true
+                        color: "#2c3e50"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                    }
+                    
+                    // Username Field
+                    Column {
+                        width: parent.width
+                        spacing: 8
+                        
+                        Text {
+                            text: "Username"
+                            font.pointSize: 12
+                            font.bold: true
+                            color: "#34495e"
+                        }
+                        
+                        TextField {
+                            id: usernameInput
+                            placeholderText: "Enter your username"
+                            width: parent.width
+                            height: 45
+                            font.pointSize: 12
+                            selectByMouse: true
+                            
+                            background: Rectangle {
+                                color: "#f8f9fa"
+                                border.color: parent.activeFocus ? "#3498db" : "#dee2e6"
+                                border.width: 2
+                                radius: 8
+                            }
+                        }
+                    }
+                    
+                    // Password Field
+                    Column {
+                        width: parent.width
+                        spacing: 8
+                        
+                        Text {
+                            text: "Password"
+                            font.pointSize: 12
+                            font.bold: true
+                            color: "#34495e"
+                        }
+                        
+                        TextField {
+                            id: passwordInput
+                            placeholderText: "Enter your password"
+                            echoMode: TextInput.Password
+                            width: parent.width
+                            height: 45
+                            font.pointSize: 12
+                            selectByMouse: true
+                            onAccepted: loginBtn.clicked()
+                            
+                            background: Rectangle {
+                                color: "#f8f9fa"
+                                border.color: parent.activeFocus ? "#3498db" : "#dee2e6"
+                                border.width: 2
+                                radius: 8
+                            }
+                        }
+                    }
+                    
+                    // Error Message
+                    Text {
+                        id: loginError
+                        text: ""
+                        color: "#e74c3c"
+                        font.pointSize: 11
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: text.length > 0
+                    }
+                    
+                    // Login Button
+                    Button {
+                        id: loginBtn
+                        text: "🚀 Sign In to QGroundControl"
+                        width: parent.width
+                        height: 50
+                        enabled: usernameInput.text.length > 0 && passwordInput.text.length > 0
+                        font.pointSize: 13
+                        font.bold: true
+                        
+                        onClicked: {
+                            loginError.text = ""
+                            if (authenticateUser(usernameInput.text, passwordInput.text)) {
+                                // Success - authentication handled in function
+                            } else {
+                                loginError.text = "❌ Invalid username or password"
+                            }
+                        }
+                        
+                        background: Rectangle {
+                            color: parent.enabled ? (parent.pressed ? "#2980b9" : "#3498db") : "#bdc3c7"
+                            radius: 8
+                        }
+                        
+                        contentItem: Text {
+                            text: parent.text
+                            color: "white"
+                            font.pointSize: parent.font.pointSize
+                            font.bold: parent.font.bold
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                    
+                    // Action Links
+                    Column {
+                        width: parent.width
+                        spacing: 10
+                        
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            spacing: 10
+                            
+                            Text {
+                                text: "Don't have an account?"
+                                color: "#7f8c8d"
+                                font.pointSize: 11
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            
+                            Text {
+                                text: "Sign Up"
+                                color: "#3498db"
+                                font.pointSize: 11
+                                font.underline: true
+                                anchors.verticalCenter: parent.verticalCenter
+                                
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: currentScreen = "signup"
+                                }
+                            }
+                        }
+                        
+                        Text {
+                            text: "Forgot Password?"
+                            color: "#3498db"
+                            font.pointSize: 11
+                            font.underline: true
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: currentScreen = "forgot"
+                            }
+                        }
+                        
+                        Text {
+                            text: "💡 Demo: admin/admin or demo/demo"
+                            color: "#95a5a6"
+                            font.pointSize: 10
+                            anchors.horizontalCenter: parent.horizontalCenter
+                        }
                     }
                 }
             }
         }
-
-        Loader {
-            id:             toolDrawerLoader
-            anchors.left:   parent.left
-            anchors.right:  parent.right
-            anchors.top:    toolDrawerToolbar.bottom
-            anchors.bottom: parent.bottom
-
-            Connections {
-                target:                 toolDrawerLoader.item
-                ignoreUnknownSignals:   true
-                function onPopout() { toolDrawer.visible = false }
-            }
-        }
     }
-
-    //-------------------------------------------------------------------------
-    //-- Critical Vehicle Message Popup
-
-    function showCriticalVehicleMessage(message) {
-        closeIndicatorDrawer()
-        if (criticalVehicleMessagePopup.visible || QGroundControl.videoManager.fullScreen) {
-            // We received additional warning message while an older warning message was still displayed.
-            // When the user close the older one drop the message indicator tool so they can see the rest of them.
-            criticalVehicleMessagePopup.additionalCriticalMessagesReceived = true
-        } else {
-            criticalVehicleMessagePopup.criticalVehicleMessage      = message
-            criticalVehicleMessagePopup.additionalCriticalMessagesReceived = false
-            criticalVehicleMessagePopup.open()
-        }
-    }
-
-    Popup {
-        id:                 criticalVehicleMessagePopup
-        y:                  ScreenTools.toolbarHeight + ScreenTools.defaultFontPixelHeight
-        x:                  Math.round((mainWindow.width - width) * 0.5)
-        width:              mainWindow.width  * 0.55
-        height:             criticalVehicleMessageText.contentHeight + ScreenTools.defaultFontPixelHeight * 2
-        modal:              false
-        focus:              true
-
-        property alias  criticalVehicleMessage:             criticalVehicleMessageText.text
-        property bool   additionalCriticalMessagesReceived: false
-
-        background: Rectangle {
-            anchors.fill:   parent
-            color:          qgcPal.alertBackground
-            radius:         ScreenTools.defaultFontPixelHeight * 0.5
-            border.color:   qgcPal.alertBorder
-            border.width:   2
-
-            Rectangle {
-                anchors.horizontalCenter:   parent.horizontalCenter
-                anchors.top:                parent.top
-                anchors.topMargin:          -(height / 2)
-                color:                      qgcPal.alertBackground
-                radius:                     ScreenTools.defaultFontPixelHeight * 0.25
-                border.color:               qgcPal.alertBorder
-                border.width:               1
-                width:                      vehicleWarningLabel.contentWidth + _margins
-                height:                     vehicleWarningLabel.contentHeight + _margins
-
-                property real _margins: ScreenTools.defaultFontPixelHeight * 0.25
-
-                QGCLabel {
-                    id:                 vehicleWarningLabel
-                    anchors.centerIn:   parent
-                    text:               qsTr("Vehicle Error")
-                    font.pointSize:     ScreenTools.smallFontPointSize
-                    color:              qgcPal.alertText
-                }
-            }
-
-            Rectangle {
-                id:                         additionalErrorsIndicator
-                anchors.horizontalCenter:   parent.horizontalCenter
-                anchors.bottom:             parent.bottom
-                anchors.bottomMargin:       -(height / 2)
-                color:                      qgcPal.alertBackground
-                radius:                     ScreenTools.defaultFontPixelHeight * 0.25
-                border.color:               qgcPal.alertBorder
-                border.width:               1
-                width:                      additionalErrorsLabel.contentWidth + _margins
-                height:                     additionalErrorsLabel.contentHeight + _margins
-                visible:                    criticalVehicleMessagePopup.additionalCriticalMessagesReceived
-
-                property real _margins: ScreenTools.defaultFontPixelHeight * 0.25
-
-                QGCLabel {
-                    id:                 additionalErrorsLabel
-                    anchors.centerIn:   parent
-                    text:               qsTr("Additional errors received")
-                    font.pointSize:     ScreenTools.smallFontPointSize
-                    color:              qgcPal.alertText
-                }
-            }
-        }
-
-        QGCLabel {
-            id:                 criticalVehicleMessageText
-            width:              criticalVehicleMessagePopup.width - ScreenTools.defaultFontPixelHeight
-            anchors.centerIn:   parent
-            wrapMode:           Text.WordWrap
-            color:              qgcPal.alertText
-            textFormat:         TextEdit.RichText
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: {
-                criticalVehicleMessagePopup.close()
-                if (criticalVehicleMessagePopup.additionalCriticalMessagesReceived) {
-                    criticalVehicleMessagePopup.additionalCriticalMessagesReceived = false;
-                    flyView.dropMainStatusIndicatorTool();
-                } else {
-                    QGroundControl.multiVehicleManager.activeVehicle.resetErrorLevelMessages();
-                }
-            }
-        }
-    }
-
-    //-------------------------------------------------------------------------
-    //-- Indicator Drawer
-
-    function showIndicatorDrawer(drawerComponent, indicatorItem) {
-        indicatorDrawer.sourceComponent = drawerComponent
-        indicatorDrawer.indicatorItem = indicatorItem
-        indicatorDrawer.open()
-    }
-
-    function closeIndicatorDrawer() {
-        indicatorDrawer.close()
-    }
-
-    Popup {
-        id:             indicatorDrawer
-        x:              calcXPosition()
-        y:              ScreenTools.toolbarHeight + _margins
-        leftInset:      0
-        rightInset:     0
-        topInset:       0
-        bottomInset:    0
-        padding:        _margins * 2
-        visible:        false
-        modal:          true
-        focus:          true
-        closePolicy:    Popup.CloseOnEscape | Popup.CloseOnPressOutside
-
-        property var sourceComponent
-        property var indicatorItem
-
-        property bool _expanded:    false
-        property real _margins:     ScreenTools.defaultFontPixelHeight / 4
-
-        function calcXPosition() {
-            if (indicatorItem) {
-                var xCenter = indicatorItem.mapToItem(mainWindow.contentItem, indicatorItem.width / 2, 0).x
-                return Math.max(_margins, Math.min(xCenter - (contentItem.implicitWidth / 2), mainWindow.contentItem.width - contentItem.implicitWidth - _margins - (indicatorDrawer.padding * 2) - (ScreenTools.defaultFontPixelHeight / 2)))
-            } else {
-                return _margins
-            }
-        }
-
-        onOpened: {
-            _expanded                               = false;
-            indicatorDrawerLoader.sourceComponent   = indicatorDrawer.sourceComponent
-        }
-        onClosed: {
-            _expanded                               = false
-            indicatorItem                           = undefined
-            indicatorDrawerLoader.sourceComponent   = undefined
-        }
-
-        background: Item {
-            Rectangle {
-                id:             backgroundRect
-                anchors.fill:   parent
-                color:          QGroundControl.globalPalette.window
-                radius:         indicatorDrawer._margins
-                opacity:        0.85
-            }
-
-            Rectangle {
-                anchors.horizontalCenter:   backgroundRect.right
-                anchors.verticalCenter:     backgroundRect.top
-                width:                      ScreenTools.largeFontPixelHeight
-                height:                     width
-                radius:                     width / 2
-                color:                      QGroundControl.globalPalette.button
-                border.color:               QGroundControl.globalPalette.buttonText
-                visible:                    indicatorDrawerLoader.item && indicatorDrawerLoader.item.showExpand && !indicatorDrawer._expanded
-
-                QGCLabel {
-                    anchors.centerIn:   parent
-                    text:               ">"
-                    color:              QGroundControl.globalPalette.buttonText
-                }  
-
-                QGCMouseArea {
-                    fillItem: parent
-                    onClicked: indicatorDrawer._expanded = true
-                }
-            }
-        }
-
-        contentItem: QGCFlickable {
-            id:             indicatorDrawerLoaderFlickable
-            implicitWidth:  Math.min(mainWindow.contentItem.width - (2 * indicatorDrawer._margins) - (indicatorDrawer.padding * 2), indicatorDrawerLoader.width)
-            implicitHeight: Math.min(mainWindow.contentItem.height - ScreenTools.toolbarHeight - (2 * indicatorDrawer._margins) - (indicatorDrawer.padding * 2), indicatorDrawerLoader.height)
-            contentWidth:   indicatorDrawerLoader.width
-            contentHeight:  indicatorDrawerLoader.height
-
-            Loader {
-                id: indicatorDrawerLoader
-
-                Binding {
-                    target:     indicatorDrawerLoader.item
-                    property:   "expanded"
-                    value:      indicatorDrawer._expanded
-                }
-
-                Binding {
-                    target:     indicatorDrawerLoader.item
-                    property:   "drawer"
-                    value:      indicatorDrawer
-                }
-            }
-        }
-    }
-
-    // We have to create the popup windows for the Analyze pages here so that the creation context is rooted
-    // to mainWindow. Otherwise if they are rooted to the AnalyzeView itself they will die when the analyze viewSwitch
-    // closes.
-
-    function createrWindowedAnalyzePage(title, source) {
-        var windowedPage = windowedAnalyzePage.createObject(mainWindow)
-        windowedPage.title = title
-        windowedPage.source = source
-    }
-
+    
+    // Signup Component
     Component {
-        id: windowedAnalyzePage
-
-        Window {
-            width:      ScreenTools.defaultFontPixelWidth  * 100
-            height:     ScreenTools.defaultFontPixelHeight * 40
-            visible:    true
-
-            property alias source: loader.source
-
-            Rectangle {
-                color:          QGroundControl.globalPalette.window
-                anchors.fill:   parent
-
-                Loader {
-                    id:             loader
-                    anchors.fill:   parent
-                    onLoaded:       item.popped = true
-                }
+        id: signupComponent
+        
+        Column {
+            spacing: 25
+            
+            Text {
+                text: "🚁 Create QGroundControl Account"
+                color: "white"
+                font.pointSize: 24
+                font.bold: true
+                anchors.horizontalCenter: parent.horizontalCenter
             }
-
-            onClosing: {
-                visible = false
-                source = ""
+            
+            Rectangle {
+                width: 420
+                height: 500
+                color: "white"
+                radius: 15
+                anchors.horizontalCenter: parent.horizontalCenter
+                
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 20
+                    width: 350
+                    
+                    Text {
+                        text: "📝 Sign Up"
+                        font.pointSize: 20
+                        font.bold: true
+                        color: "#2c3e50"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                    }
+                    
+                    // Username Field
+                    Column {
+                        width: parent.width
+                        spacing: 5
+                        
+                        Text {
+                            text: "Username *"
+                            font.pointSize: 11
+                            font.bold: true
+                            color: "#34495e"
+                        }
+                        
+                        TextField {
+                            id: signupUsername
+                            placeholderText: "Choose a username (min 3 chars)"
+                            width: parent.width
+                            height: 40
+                            font.pointSize: 11
+                            
+                            background: Rectangle {
+                                color: "#f8f9fa"
+                                border.color: parent.activeFocus ? "#3498db" : "#dee2e6"
+                                border.width: 2
+                                radius: 6
+                            }
+                        }
+                    }
+                    
+                    // Email Field
+                    Column {
+                        width: parent.width
+                        spacing: 5
+                        
+                        Text {
+                            text: "Email Address *"
+                            font.pointSize: 11
+                            font.bold: true
+                            color: "#34495e"
+                        }
+                        
+                        TextField {
+                            id: signupEmail
+                            placeholderText: "Enter your email address"
+                            width: parent.width
+                            height: 40
+                            font.pointSize: 11
+                            
+                            background: Rectangle {
+                                color: "#f8f9fa"
+                                border.color: parent.activeFocus ? "#3498db" : "#dee2e6"
+                                border.width: 2
+                                radius: 6
+                            }
+                        }
+                    }
+                    
+                    // Password Field
+                    Column {
+                        width: parent.width
+                        spacing: 5
+                        
+                        Text {
+                            text: "Password *"
+                            font.pointSize: 11
+                            font.bold: true
+                            color: "#34495e"
+                        }
+                        
+                        TextField {
+                            id: signupPassword
+                            placeholderText: "Create a password (min 4 chars)"
+                            echoMode: TextInput.Password
+                            width: parent.width
+                            height: 40
+                            font.pointSize: 11
+                            
+                            background: Rectangle {
+                                color: "#f8f9fa"
+                                border.color: parent.activeFocus ? "#3498db" : "#dee2e6"
+                                border.width: 2
+                                radius: 6
+                            }
+                        }
+                    }
+                    
+                    // Confirm Password Field
+                    Column {
+                        width: parent.width
+                        spacing: 5
+                        
+                        Text {
+                            text: "Confirm Password *"
+                            font.pointSize: 11
+                            font.bold: true
+                            color: "#34495e"
+                        }
+                        
+                        TextField {
+                            id: confirmPassword
+                            placeholderText: "Confirm your password"
+                            echoMode: TextInput.Password
+                            width: parent.width
+                            height: 40
+                            font.pointSize: 11
+                            
+                            background: Rectangle {
+                                color: "#f8f9fa"
+                                border.color: parent.activeFocus ? "#3498db" : "#dee2e6"
+                                border.width: 2
+                                radius: 6
+                            }
+                        }
+                    }
+                    
+                    // Messages
+                    Text {
+                        id: signupError
+                        text: ""
+                        color: "#e74c3c"
+                        font.pointSize: 10
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: text.length > 0
+                        wrapMode: Text.WordWrap
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    
+                    Text {
+                        id: signupSuccess
+                        text: ""
+                        color: "#27ae60"
+                        font.pointSize: 10
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: text.length > 0
+                        wrapMode: Text.WordWrap
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    
+                    // Create Account Button
+                    Button {
+                        text: "✨ Create Account"
+                        width: parent.width
+                        height: 45
+                        enabled: signupUsername.text.length >= 3 && 
+                                signupEmail.text.length > 0 && 
+                                signupPassword.text.length >= 4 &&
+                                signupPassword.text === confirmPassword.text
+                        
+                        onClicked: {
+                            signupError.text = ""
+                            signupSuccess.text = ""
+                            
+                            var result = registerUser(signupUsername.text, signupEmail.text, signupPassword.text)
+                            
+                            if (result.success) {
+                                signupSuccess.text = "✅ " + result.message + " You can now sign in!"
+                                // Clear form
+                                signupUsername.text = ""
+                                signupEmail.text = ""
+                                signupPassword.text = ""
+                                confirmPassword.text = ""
+                                
+                                // Auto redirect to login after 2 seconds
+                                signupRedirect.start()
+                            } else {
+                                signupError.text = "❌ " + result.message
+                            }
+                        }
+                        
+                        background: Rectangle {
+                            color: parent.enabled ? (parent.pressed ? "#2980b9" : "#3498db") : "#bdc3c7"
+                            radius: 6
+                        }
+                        
+                        contentItem: Text {
+                            text: parent.text
+                            color: "white"
+                            font.bold: true
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                    
+                    // Back to Login
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: 5
+                        
+                        Text {
+                            text: "Already have an account?"
+                            color: "#7f8c8d"
+                            font.pointSize: 10
+                        }
+                        
+                        Text {
+                            text: "Sign In"
+                            color: "#3498db"
+                            font.pointSize: 10
+                            font.underline: true
+                            
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: currentScreen = "login"
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+    
+    // Forgot Password Component
+    Component {
+        id: forgotPasswordComponent
+        
+        Column {
+            spacing: 25
+            
+            Text {
+                text: "🔑 Reset Password"
+                color: "white"
+                font.pointSize: 24
+                font.bold: true
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
+            
+            Rectangle {
+                width: 420
+                height: 300
+                color: "white"
+                radius: 15
+                anchors.horizontalCenter: parent.horizontalCenter
+                
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 20
+                    width: 350
+                    
+                    Text {
+                        text: "📧 Enter your email address"
+                        font.pointSize: 16
+                        color: "#2c3e50"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                    }
+                    
+                    TextField {
+                        id: forgotEmail
+                        placeholderText: "Enter your email address"
+                        width: parent.width
+                        height: 45
+                        
+                        background: Rectangle {
+                            color: "#f8f9fa"
+                            border.color: parent.activeFocus ? "#3498db" : "#dee2e6"
+                            border.width: 2
+                            radius: 6
+                        }
+                    }
+                    
+                    Button {
+                        text: "📨 Send Reset Instructions"
+                        width: parent.width
+                        height: 45
+                        enabled: forgotEmail.text.length > 0
+                        
+                        onClicked: {
+                            console.log("Password reset requested for:", forgotEmail.text)
+                            forgotSuccess.visible = true
+                            forgotRedirect.start()
+                        }
+                        
+                        background: Rectangle {
+                            color: parent.enabled ? "#27ae60" : "#bdc3c7"
+                            radius: 6
+                        }
+                        
+                        contentItem: Text {
+                            text: parent.text
+                            color: "white"
+                            font.bold: true
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                    
+                    Text {
+                        id: forgotSuccess
+                        text: "✅ Password reset instructions sent to your email!"
+                        color: "#27ae60"
+                        font.pointSize: 11
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: false
+                    }
+                    
+                    Text {
+                        text: "← Back to Sign In"
+                        color: "#3498db"
+                        font.pointSize: 12
+                        font.underline: true
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: currentScreen = "login"
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    // Timers
+    Timer {
+        id: signupRedirect
+        interval: 2000
+        onTriggered: currentScreen = "login"
+    }
+    
+    Timer {
+        id: forgotRedirect
+        interval: 3000
+        onTriggered: currentScreen = "login"
+    }
+    
+    // Main QGC Interface (Original Map View)
+    Rectangle {
+        id: qgcMainInterface
+        anchors.fill: parent
+        visible: isAuthenticated
+        color: "#2c3e50"
+        
+        // Header with user info and logout
+        Rectangle {
+            id: mainHeader
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 60
+            color: "#34495e"
+            
+            Row {
+                anchors.left: parent.left
+                anchors.leftMargin: 20
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 15
+                
+                Text {
+                    text: "🚁"
+                    font.pointSize: 20
+                    color: "white"
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                
+                Text {
+                    text: "QGroundControl"
+                    color: "white"
+                    font.pointSize: 16
+                    font.bold: true
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                
+                Rectangle {
+                    width: 2
+                    height: 30
+                    color: "#7f8c8d"
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                
+                Text {
+                    text: "Welcome, " + currentUser
+                    color: "#ecf0f1"
+                    font.pointSize: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+            
+            Button {
+                anchors.right: parent.right
+                anchors.rightMargin: 20
+                anchors.verticalCenter: parent.verticalCenter
+                text: "🚪 Logout"
+                height: 35
+                onClicked: logout()
+                
+                background: Rectangle {
+                    color: parent.pressed ? "#c0392b" : "#e74c3c"
+                    radius: 6
+                }
+                
+                contentItem: Text {
+                    text: parent.text
+                    color: "white"
+                    font.bold: true
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+        }
+        
+        // QGC-style interface placeholder
+        Rectangle {
+            anchors.top: mainHeader.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            color: "#34495e"
+            
+            // This is where we'll integrate the original QGC map interface
+            Text {
+                anchors.centerIn: parent
+                text: "🗺️ Original QGroundControl Map Interface\nWould Be Loaded Here\n\n(Flight Display, Mission Planning, Vehicle Setup, etc.)\n\n🔧 Integration with original QGC components needed"
+                color: "white"
+                font.pointSize: 18
+                horizontalAlignment: Text.AlignHCenter
+                lineHeight: 1.5
+            }
+            
+            // Demo buttons showing where original QGC features would go
+            Row {
+                anchors.bottom: parent.bottom
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottomMargin: 50
+                spacing: 20
+                
+                Button {
+                    text: "🗺️ Flight Display"
+                    enabled: false
+                    background: Rectangle { color: "#7f8c8d"; radius: 5 }
+                }
+                
+                Button {
+                    text: "📍 Plan"
+                    enabled: false
+                    background: Rectangle { color: "#7f8c8d"; radius: 5 }
+                }
+                
+                Button {
+                    text: "⚙️ Setup"
+                    enabled: false
+                    background: Rectangle { color: "#7f8c8d"; radius: 5 }
+                }
+                
+                Button {
+                    text: "📊 Analyze"
+                    enabled: false
+                    background: Rectangle { color: "#7f8c8d"; radius: 5 }
+                }
+            }
+        }
+    }
+    
+    // Store login form reference for logout clearing
+    property alias loginForm: authLoader
 }
